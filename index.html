@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Graphics Pipeline Demo</title>
+
+<style>
+    body{
+        margin:0;
+        background:#1a1a1a;
+        color:white;
+        font-family:Arial, sans-serif;
+        display:flex;
+        justify-content:center;
+        align-items:center;
+        flex-direction:column;
+        height:100vh;
+    }
+
+    canvas{
+        background:#000814;
+        border:2px solid #555;
+    }
+
+    .controls{
+        margin-top:10px;
+    }
+
+    button{
+        padding:8px 14px;
+        background:#333;
+        border:none;
+        color:white;
+        cursor:pointer;
+    }
+
+    button:hover{
+        background:#555;
+    }
+</style>
+</head>
+
+<body>
+
+<h2>Graphics Pipeline Demonstration</h2>
+
+<canvas id="canvas" width="900" height="600"></canvas>
+
+<div class="controls">
+    <button id="wireBtn">Toggle Wireframe</button>
+</div>
+
+<script>
+
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let angleY = 0;
+let wireframe = false;
+
+/* 
+   APPLICATION STAGE
+   Scene setup and animation logic
+*/
+
+// Cube vertices
+const cubeVertices = [
+    {x:-1, y:-1, z:-1},
+    {x: 1, y:-1, z:-1},
+    {x: 1, y: 1, z:-1},
+    {x:-1, y: 1, z:-1},
+
+    {x:-1, y:-1, z: 1},
+    {x: 1, y:-1, z: 1},
+    {x: 1, y: 1, z: 1},
+    {x:-1, y: 1, z: 1},
+];
+
+// Cube triangles
+const cubeTriangles = [
+    [0,1,2],[0,2,3],
+    [4,5,6],[4,6,7],
+    [0,4,5],[0,5,1],
+    [2,6,7],[2,7,3],
+    [0,4,7],[0,7,3],
+    [1,5,6],[1,6,2]
+];
+
+// Sphere generation
+const sphereVertices = [];
+const sphereTriangles = [];
+
+const stacks = 14;
+const slices = 18;
+const radius = 1;
+
+for(let i=0;i<=stacks;i++){
+
+    const phi = Math.PI * i / stacks;
+
+    for(let j=0;j<=slices;j++){
+
+        const theta = 2 * Math.PI * j / slices;
+
+        const x = radius * Math.sin(phi) * Math.cos(theta);
+        const y = radius * Math.cos(phi);
+        const z = radius * Math.sin(phi) * Math.sin(theta);
+
+        sphereVertices.push({
+            x:x + 3,
+            y:y,
+            z:z
+        });
+    }
+}
+
+for(let i=0;i<stacks;i++){
+
+    for(let j=0;j<slices;j++){
+
+        const a = i * (slices+1) + j;
+        const b = a + 1;
+        const c = a + (slices+1);
+        const d = c + 1;
+
+        sphereTriangles.push([a,b,c]);
+        sphereTriangles.push([b,d,c]);
+    }
+}
+
+/* 
+   GEOMETRY STAGE
+   Transform vertices
+*/
+
+// Rotate around Y axis
+function rotateY(v, angle){
+
+    return {
+        x: v.x * Math.cos(angle) - v.z * Math.sin(angle),
+        y: v.y,
+        z: v.x * Math.sin(angle) + v.z * Math.cos(angle)
+    };
+}
+
+// Perspective projection
+function project(v){
+
+    const distance = 6;
+
+    const scale = 300 / (v.z + distance);
+
+    return {
+        x: v.x * scale + canvas.width / 2,
+        y: -v.y * scale + canvas.height / 2,
+        z: v.z
+    };
+}
+
+/*
+   RASTERIZATION STAGE
+   Draw pixels/triangles
+ */
+
+// Back-face culling
+function isBackFace(v0,v1,v2){
+
+    const ax = v1.x - v0.x;
+    const ay = v1.y - v0.y;
+
+    const bx = v2.x - v0.x;
+    const by = v2.y - v0.y;
+
+    return (ax * by - ay * bx) < 0;
+}
+
+// Draw triangle
+function drawTriangle(v0,v1,v2,color){
+
+    if(isBackFace(v0,v1,v2)) return;
+
+    ctx.beginPath();
+
+    ctx.moveTo(v0.x,v0.y);
+    ctx.lineTo(v1.x,v1.y);
+    ctx.lineTo(v2.x,v2.y);
+
+    ctx.closePath();
+
+    if(wireframe){
+
+        ctx.strokeStyle = "white";
+        ctx.stroke();
+
+    }else{
+
+        ctx.fillStyle = color;
+        ctx.fill();
+
+        ctx.strokeStyle = "black";
+        ctx.stroke();
+    }
+}
+
+/* 
+   DRAW OBJECTS
+ */
+
+function drawCube(){
+
+    const transformed = cubeVertices.map(v => {
+
+        const rotated = rotateY(v, angleY);
+
+        rotated.x -= 3;
+
+        return project(rotated);
+    });
+
+    for(let tri of cubeTriangles){
+
+        const v0 = transformed[tri[0]];
+        const v1 = transformed[tri[1]];
+        const v2 = transformed[tri[2]];
+
+        drawTriangle(v0,v1,v2,"cyan");
+    }
+}
+
+function drawSphere(){
+
+    const transformed = sphereVertices.map(v => {
+
+        const rotated = rotateY(v, -angleY);
+
+        return project(rotated);
+    });
+
+    for(let tri of sphereTriangles){
+
+        const v0 = transformed[tri[0]];
+        const v1 = transformed[tri[1]];
+        const v2 = transformed[tri[2]];
+
+        drawTriangle(v0,v1,v2,"orange");
+    }
+}
+
+/* 
+   MAIN LOOP
+ */
+
+function animate(){
+
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    drawCube();
+    drawSphere();
+
+    angleY += 0.01;
+
+    // Pipeline labels
+    ctx.fillStyle = "white";
+    ctx.font = "14px Arial";
+
+    ctx.fillText("Application Stage: animation + scene logic",20,30);
+    ctx.fillText("Geometry Stage: rotation + projection",20,50);
+    ctx.fillText("Rasterization Stage: drawing triangles to pixels",20,70);
+
+    requestAnimationFrame(animate);
+}
+
+animate();
+
+/* 
+   INTERACTION
+ */
+
+// Toggle wireframe
+document.getElementById("wireBtn").addEventListener("click",()=>{
+
+    wireframe = !wireframe;
+});
+
+// Keyboard controls
+document.addEventListener("keydown",(e)=>{
+
+    if(e.key === "ArrowLeft"){
+        angleY -= 0.1;
+    }
+
+    if(e.key === "ArrowRight"){
+        angleY += 0.1;
+    }
+});
+
+</script>
+</body>
+</html>
